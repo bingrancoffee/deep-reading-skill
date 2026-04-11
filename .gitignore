@@ -1,0 +1,6 @@
+# Codex execution workdirs (ephemeral prompts + outputs)
+.runs/
+
+# macOS cruft
+.DS_Store
+._*
