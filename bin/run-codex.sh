@@ -100,7 +100,7 @@ if [ "$BACKGROUND" = "0" ]; then
   trap 'rm -rf "$WORKDIR"' EXIT
 fi
 
-cp "$RUNNER_PROMPT" "$COMBINED_PROMPT"
+sed "s|/Users/xujiabing/.claude/skills/deep-reading|${SKILL_DIR}|g" "$RUNNER_PROMPT" > "$COMBINED_PROMPT"
 cat >> "$COMBINED_PROMPT" <<TASK_EOF
 
 ### Task instance

@@ -147,6 +147,18 @@ Options match the skill's parameters (`--mode`, `--questions`, `--course`, `--de
 
 ### Step 2: Paper Segmentation and Text Normalization
 
+**⚠️ SACRED RULE: VERBATIM SOURCE TEXT**
+
+The left column (`class="paper-text"`) MUST contain the **COMPLETE, VERBATIM, WORD-FOR-WORD** original English text from each paragraph of the paper. This is non-negotiable:
+
+- **DO NOT** summarize, paraphrase, shorten, or rewrite any paragraph
+- **DO NOT** replace original text with your own descriptions of what the paragraph says
+- Each academic paragraph is typically 500–2000+ characters. If your paragraphs average under 400 characters, you are almost certainly summarizing instead of copying verbatim
+- The ONLY modifications allowed: de-hyphenation, line-break cleanup, HTML-escaping, and `<mark>` highlight insertion
+- If running low on tokens or context, **drop optional annotation types** (Analogy, Q&A) rather than truncating English source text — the source text is sacred
+
+**Validation threshold:** After assembly, compute average `paper-text` character count. If avg < 500 characters per paragraph, the output is DEFECTIVE and must be regenerated with full text.
+
 1. Identify logical sections: Abstract, Introduction, Theory/Literature, Hypotheses, Methods, Results, Discussion, Conclusion, etc.
 2. **Normalize extracted text:**
    - Strip repeated headers, footers, and page numbers
@@ -479,6 +491,92 @@ Deep Reading Complete:
 10. [ ] Responsive at desktop/tablet/mobile
 11. [ ] Source text is properly HTML-escaped (no broken markup from &, <, > in source)
 12. [ ] No external dependencies except Google Fonts (which has system font fallback)
+13. [ ] **Verbatim text check**: Average `paper-text` character count ≥ 500 (run validation script below)
+
+---
+
+## Post-Generation Validation (Claude Code — for Codex backend)
+
+When Claude Code dispatches to Codex (Backend B), it MUST run this validation after each HTML is generated, before declaring success. This catches the two most common Codex failure modes.
+
+### Automated validation script
+
+```python
+import re, os
+
+def validate_deep_reading(html_path: str) -> dict:
+    """Validate a deep-reading HTML file. Returns dict with pass/fail and details."""
+    html = open(html_path, 'r').read()
+    
+    # Extract paper-text blocks
+    texts = re.findall(r'class="paper-text">(.*?)</div>\s*<div class="annotations"', html, re.DOTALL)
+    if not texts:
+        texts = re.findall(r'class="paper-text">(.+?)</div>', html, re.DOTALL)
+    
+    lengths = [len(re.sub(r'<[^>]+>', '', t).strip()) for t in texts]
+    avg_len = sum(lengths) / len(lengths) if lengths else 0
+    total_len = sum(lengths)
+    short_count = sum(1 for l in lengths if l < 300)
+    
+    # Check structural elements
+    paras = len(re.findall(r'para-row', html))
+    always = len(re.findall(r'anno-always', html))
+    sm = len(re.findall(r'class="sensemaking"', html))
+    ws = len(re.findall(r'class="worksheet"', html))
+    
+    issues = []
+    if avg_len < 500:
+        issues.append(f"VERBATIM_FAIL: avg {avg_len:.0f}ch < 500 threshold (text likely summarized)")
+    if short_count > len(lengths) * 0.3:
+        issues.append(f"SHORT_PARAS: {short_count}/{len(lengths)} paragraphs under 300 chars")
+    if sm < 1:
+        issues.append("MISSING_SENSEMAKING")
+    if ws < 1:
+        issues.append("MISSING_WORKSHEET")
+    if always < paras * 2:
+        issues.append(f"LOW_ANNOTATION_COUNT: {always} always-cards for {paras} paragraphs")
+    
+    return {
+        "path": html_path,
+        "paragraphs": paras,
+        "avg_text_len": avg_len,
+        "total_text_len": total_len,
+        "short_paragraphs": short_count,
+        "sensemaking": sm,
+        "worksheet": ws,
+        "pass": len(issues) == 0,
+        "issues": issues,
+    }
+```
+
+### When to run
+
+- **Single paper**: Run immediately after Codex writes the HTML
+- **Batch mode**: Run on all HTMLs after all Codex instances complete
+- **On failure**: Re-dispatch to Codex with the "VERBATIM_FIX" prompt (include the specific issue in the task section)
+
+### Batch validation one-liner
+
+```bash
+python3 -c "
+import re, os, glob
+for f in sorted(glob.glob('OUTPUT_DIR/*.html')):
+    html = open(f).read()
+    texts = re.findall(r'class=\"paper-text\">(.*?)</div>\s*<div class=\"annotations\"', html, re.DOTALL)
+    lengths = [len(re.sub(r'<[^>]+>', '', t).strip()) for t in texts]
+    avg = sum(lengths)/len(lengths) if lengths else 0
+    status = 'OK' if avg > 500 else 'FAIL'
+    print(f'{os.path.basename(f):50s} | avg:{avg:5.0f}ch | {status}')
+"
+```
+
+### Unicode filename handling (batch mode)
+
+When building batch launchers, **never hardcode filenames** that contain non-ASCII characters (e.g., Unicode curly quotes U+2019 `'`). Instead, use `ls | grep` to get exact filenames from the filesystem:
+
+```bash
+PDF_NAME=$(ls "$PAPER_DIR/" | grep "^Multin")  # Gets exact Unicode filename
+```
 
 ---
 
@@ -517,6 +615,7 @@ Use this skill for **comprehension** (understanding what a paper says and means)
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.5 | 2026-04-11 | **Codex production hardening** from 9-paper JIBS batch. (1) Added "SACRED RULE: Verbatim Source Text" to Step 2 — Codex was summarizing/paraphrasing paragraphs instead of including full original text; now enforced with avg≥500ch validation threshold. (2) Added "Post-Generation Validation" section with Python script for Claude Code to auto-verify text completeness after Codex finishes. (3) Added anti-overthinking protocol to CODEX_RUNNER.md — Codex instances were entering infinite planning loops (considering Python generators, pickle, base64) without writing HTML. (4) Added Unicode filename handling guidance for batch mode. (5) Updated post-generation checklist with verbatim text check. |
 | 1.4 | 2026-04-11 | Added Codex execution backend. Claude Code can now delegate the full deep-reading task to `codex exec` via `~/.claude/skills/deep-reading/bin/run-codex.sh`, saving Claude tokens on long papers. New files: `CODEX_RUNNER.md` (self-contained Codex prompt template) and `bin/run-codex.sh` (shell wrapper with arg parsing, `--background` mode, log-file output). New "Execution Backends" section documents when to use Claude Code native vs Codex delegation. Both backends produce identical output. |
 | 1.3 | 2026-04-11 | Codex R1 review fixes for translation addition: (1) frontmatter sync — added missing aliases (deep-reading, 论文精读, /deep-reading) and --depth flag to argument-hint; (2) stale "8 annotation types" references updated to 9; (3) translation grouping fix — moved to new "Always generated, collapsed by default" category; rewrote Chinese Annotation Strategy to explicitly separate Translation (faithful rendering) from comprehension aids (TL;DR, Argument, etc.); (4) DOM example updated to include type="button" and aria-expanded="false" on collapsible buttons. |
 | 1.2 | 2026-04-11 | Added 🀄 段落翻译 (Translation) as 9th annotation type. Collapsible, always generated for every paragraph. Natural Chinese rendering with bilingual key terms. CSS class: anno-trans. |

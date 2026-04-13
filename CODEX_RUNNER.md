@@ -18,6 +18,30 @@ You MUST follow the spec exactly. Do not improvise class names, DOM structure, o
 
 ## Hard requirements
 
+### ⚠️ SACRED RULE: Verbatim source text (THE #1 REQUIREMENT)
+
+The left column (`class="paper-text"`) MUST contain the **COMPLETE, VERBATIM, WORD-FOR-WORD** original English text from each paragraph of the paper. This is the single most important requirement:
+
+- **DO NOT** summarize, paraphrase, shorten, or rewrite any paragraph
+- **DO NOT** replace original text with your own descriptions of what the paragraph says
+- Each academic paragraph is typically **500–2000+ characters**. If your paragraphs average under 400 characters, you are almost certainly summarizing instead of copying verbatim
+- The ONLY modifications allowed: de-hyphenation (`impor-\ntant` → `important`), line-break cleanup, HTML-escaping, and `<mark>` highlight insertion
+- If running low on tokens or context, **drop optional annotation types** (Analogy 🔗, Q&A ❓) rather than truncating English source text
+
+**Self-check before writing HTML:** If your average paragraph text is under 500 characters, STOP and re-read the paper to extract full text.
+
+### ⚠️ Anti-overthinking protocol (MANDATORY)
+
+Previous Codex sessions failed by entering infinite planning loops — deliberating about Python generators, pickle, base64, template approaches — without ever writing the HTML file. This is BANNED.
+
+**Rules:**
+1. **DO NOT** write Python generator scripts, helper modules, or intermediate data formats to build the HTML. Write the HTML file **directly** using `apply_patch` or `write_file`.
+2. **DO NOT** spend more than 2 tool calls on planning or exploration after reading the paper. Start writing HTML immediately.
+3. If the HTML is too large for one write, split into 2–3 sequential writes (head+CSS, body sections, footer+JS). This is fine.
+4. **Patching an existing file** (if one exists from a prior attempt) is acceptable and often faster than regenerating from scratch — replace only the `paper-text` content while keeping annotations, CSS, and JS intact.
+
+**Banned patterns:** `pickle`, `base64`, `json.dumps` of paragraph data, Python `Template` strings, multi-step generator pipelines. Just write the HTML.
+
 ### DOM contract (non-negotiable — exact class names)
 
 ```
@@ -184,6 +208,7 @@ After writing the HTML file, return a report:
 
 ## Quality self-check (run before reporting complete)
 
+- [ ] **VERBATIM TEXT CHECK**: Average `paper-text` character count ≥ 500. If below 500, the text was summarized — STOP and redo with full text.
 - [ ] All paragraphs sequentially numbered with no gaps
 - [ ] Every paragraph has exactly 3 always-visible + 1 translation card (minimum 4 cards per paragraph)
 - [ ] No empty `.anno-body` divs
